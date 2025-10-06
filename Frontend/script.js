@@ -2,7 +2,6 @@ const chatMessages = document.getElementById("chat-messages");
 const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
 const typeSelect = document.getElementById("type-select");
-
 sendBtn.addEventListener("click", sendMessage);
 userInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") sendMessage();
@@ -54,3 +53,21 @@ function typeMessage(element, text) {
     if (i >= text.length) clearInterval(interval);
   }, 30);
 }
+
+document.getElementById("clear-cache-btn").addEventListener("click", async () => {
+  try {
+    const response = await fetch("http://127.0.0.1:8000/clear_cache", {
+      method:"DELETE",
+      headers:{
+        "Content-type": "application/json"
+      },
+       body:{}
+    });
+    const data = await response.json();
+    alert(data.message);
+    document.getElementById("chat-messages").innerHTML = "";
+  }catch (error) {
+    console.error("Error clearing cache:", error);
+    alert("Failed to clear cache");
+  }
+});

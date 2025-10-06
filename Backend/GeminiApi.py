@@ -8,9 +8,9 @@ class ExternalApi:
 Each chunk contains study material or explanation about Artificial Intelligence concepts such as 
 problem-solving agents, types of problems in AI, informed search, CSPs, and symbolic vs sub-symbolic AI. 
 the constrants are is short 
-    - the answer must be 20 - 40 words
+    - the answer must be 40 - 60 words
 the type is long
-    - the answer must be 80 - 100 words
+    - the answer must be 80 - 150 words
     
 Fields include:
 - rank (retrieval rank)

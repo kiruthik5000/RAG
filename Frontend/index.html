@@ -5,25 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chatbot UI</title>
   <link rel="stylesheet" href="style.css" />
+  <!-- Optional: Font Awesome for icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
 </head>
 <body>
   <div class="chat-container">
+    
+    <!-- Top bar with Clear Cache button -->
+    <div class="top-bar">
+      <button id="clear-cache-btn" class="clear-cache-btn">
+        <i class="fas fa-trash"></i> Clear Cache
+      </button>
+    </div>
+
     <div id="chat-messages" class="chat-messages"></div>
 
     <div class="chat-input">
       <input type="text" id="user-input" placeholder="Ask questions..." />
-
-      <!-- Dropdown beside Send -->
       <select id="type-select">
         <option value="short" selected>Short</option>
         <option value="long">Long</option>
       </select>
-
       <button id="send-btn">Send</button>
     </div>
   </div>
 
-  <!-- Link external JS -->
   <script src="script.js"></script>
 </body>
 </html>
