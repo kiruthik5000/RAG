@@ -13,7 +13,6 @@ class Rag:
         self.model = SentenceTransformer(model_name)
         self.number_of_responds = number_of_responds
         self.book = book
-        self.content = None
         self.embeddings = None
         self.index = None
         self.cache_dir = Path.cwd() / ".cache"

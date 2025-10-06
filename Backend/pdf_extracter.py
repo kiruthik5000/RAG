@@ -59,7 +59,7 @@ class UniversalPDFExtractor:
             print("Text extraction complete.")
         return "\n".join(all_text)
 
-    def _chunk_text(self, text: str, n: int = 150) -> list[str]:
+    def _chunk_text(self, text: str, n: int = 80) -> list[str]:
         """Chunks text into ~n-word blocks based on sentences."""
         try:
             nltk.data.find("tokenizers/punkt")

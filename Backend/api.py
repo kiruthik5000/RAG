@@ -6,12 +6,21 @@ from model import Rag
 from GeminiApi import ExternalApi
 import os
 import shutil
-
+from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # or specify your frontend URL
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 models  = ["sentence-transformers/all-MiniLM-L6-v2"]
 # create  obj
-model = Rag("/source/book.pdf", models[0])
+model = Rag("./source/book.pdf", models[0])
 
 gemini = ExternalApi()
 
@@ -26,6 +35,7 @@ def root():
 
 @app.post("/get_answer")
 def getAnswer(data: InputData):
+    print(data.q)
     results = model.get_results(data.q)
     print(results)
     t = time.time()
@@ -39,12 +49,14 @@ def getAnswer(data: InputData):
 
 @app.delete("/clear_cache")
 def clear_cache():
+    global model
     cache_path = os.path.join(os.getcwd(), ".cache")  # "./.cache"
     if os.path.exists(cache_path):
         if os.path.isdir(cache_path):
             shutil.rmtree(cache_path)   # delete folder
         else:
             os.remove(cache_path)       # delete file
+        model = Rag("./source/book.pdf", models[0])
         return {"message": "Successfully cleared cache"}
     else:
         return {"message": "Cache not found"}
