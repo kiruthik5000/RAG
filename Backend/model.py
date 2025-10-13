@@ -12,13 +12,13 @@ class Rag:
         self.model_name = model_name
         self.model = SentenceTransformer(model_name)
         self.number_of_responds = number_of_responds
-        self.book = book
+        self.books = book
         self.embeddings = None
         self.index = None
         self.cache_dir = Path.cwd() / ".cache"
-        extract_pdf = UniversalPDFExtractor(self.book)
+        extract_pdf = UniversalPDFExtractor(self.books)
         print("Extracting data from the pdf...")
-        self.content = extract_pdf.extract_data()
+        self.content = extract_pdf.extract_data()["all_chunks"]
 
     def get_results(self, query, k=5) -> List[Dict[str, Any]]:
         # load the pdf
@@ -64,7 +64,7 @@ class Rag:
 
 if __name__ == "__main__":
     model_name = "sentence-transformers/all-MiniLM-L6-v2"
-    book = "./source/book.pdf"
+    book = "./source"
     rag = Rag(book, model_name)
     print("Model Loaded...")
 

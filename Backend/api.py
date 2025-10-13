@@ -20,7 +20,7 @@ app.add_middleware(
 
 models  = ["sentence-transformers/all-MiniLM-L6-v2"]
 # create  obj
-model = Rag("./source/book.pdf", models[0])
+model = Rag("./source", models[0])
 
 gemini = ExternalApi()
 
