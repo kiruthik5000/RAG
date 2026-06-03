@@ -404,8 +404,9 @@
 .msg-row.user { flex-direction: row-reverse; }
 
 @keyframes msg-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.97); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(20px) scale(0.92); }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .msg-avatar {
@@ -422,6 +423,18 @@
 .msg-avatar.bot {
   background: var(--gradient);
   box-shadow: 0 0 12px var(--accent-glow);
+  position: relative;
+  overflow: hidden;
+}
+.msg-avatar.bot::after {
+  content: '';
+  position: absolute;
+  top: 0; left: -100%; width: 50%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+  animation: shimmer 2.5s infinite;
+}
+@keyframes shimmer {
+  100% { left: 200%; }
 }
 .msg-avatar.user-av {
   background: linear-gradient(135deg, #22c55e, #16a34a);
@@ -484,8 +497,9 @@
   box-shadow: 0 0 10px var(--accent-glow);
 }
 @keyframes chip-in {
-  from { opacity:0; transform:scale(0.85); }
-  to   { opacity:1; transform:scale(1); }
+  0% { opacity: 0; transform: scale(0.8) translateY(10px); }
+  60% { opacity: 1; transform: scale(1.05) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 /* Typing indicator */
