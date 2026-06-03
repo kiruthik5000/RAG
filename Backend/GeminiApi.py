@@ -1,68 +1,79 @@
-import google.generativeai as genai
-
+from openai import OpenAI
+from Config import Config
 class ExternalApi:
     def __init__(self):
         # Configure Gemini API
-        self.model = "gemini-2.0-flash-exp"  # or "gemini-1.5-flash"
-        self.context = """The following is a set of retrieved text chunks ranked by relevance with their scores. 
-Each chunk contains study material or explanation about Artificial Intelligence concepts such as 
-problem-solving agents, types of problems in AI, informed search, CSPs, and symbolic vs sub-symbolic AI. 
-the constrants are is short 
-    - the answer must be 40 - 60 words
-the type is long
-    - the answer must be 80 - 150 words
-    
-Fields include:
-- rank (retrieval rank)
-- chunk (the actual text retrieved)
-- score (confidence score of relevance)
+        self.config = Config()
+        self.client = OpenAI(
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                api_key=self.config.get_api_key()
+        )
+        self.model = "gemini-3-flash-preview"  # or "gemini-1.5-flash"
+        self.context = """Retrieved chunks are ranked by relevance (rank, score, chunk).
+        Use top-ranked as primary source, others as support.
+        Output: clean, student-ready explanation. No JSON or raw formatting."""
 
-Your task:
-- Use the top-ranked chunks as the **primary source**.
-- Use the rest as **supporting references**.
-- Generate a **clean, structured, and student-ready explanation**.
-- Do not include raw JSON or formatting.
-- Make sure the final answer is meaningful, coherent, and based on the chunks provided.
-"""
-        self.key = "AIzaSyDMf-8fhfcs8_dwY7Y0mzyJ7U9is824-_A"  # ⚠️ keep this secret
-        genai.configure(api_key=self.key)
+        # Word limits are injected dynamically — no need to hardcode both in the static context
+        self.ANSWER_TYPES = {
+            "short": "40–60 words",
+            "long": "80–150 words",
+        }
 
     def refine_with_gemini(self, raw_answer, question, type="Long"):
         # Prepare readable retrieved chunks
         chunks_text = "\n".join(
-            [f"Rank {c['rank']} (score={c['score']}): {c['chunk']}" for c in raw_answer]
+            [f"Rank {c['rank']} (score={c['score']:.4f}): {c['text']}" for c in raw_answer]
         )
 
         # Construct prompt
-        prompt = f"""
-Question: {question}
+        word_limit = self.ANSWER_TYPES.get(type.lower(), "80–150 words")
 
-Retrieved Chunks:
-{chunks_text}
-
-{self.context}
-
-Answer type: {type}
-
-Final Answer:
-"""
-
-        # Create model instance
-        model = genai.GenerativeModel(self.model)
-
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        # ✅ CACHED: static instructions — sent every call but computed once
+                        "type": "text",
+                        "text": self.context,
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                    {
+                        # ✅ DYNAMIC: changes every call — never cached
+                        "type": "text",
+                        "text": (
+                            f"Question: {question}\n\n"
+                            f"Retrieved Chunks:\n{chunks_text}\n\n"
+                            f"Answer type: {type} ({word_limit})\n\n"
+                            f"Final Answer:"
+                        ),
+                    },
+                ],
+            }
+        ]
         # Generate content
-        response = model.generate_content(prompt)
-
+        completions = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=0.5,
+            max_tokens=2000
+        )
         # Return clean text
-        return response.text.strip()
+        return {
+            "answer": completions.choices[0].message.content.strip(),
+            "metadata": {
+                "page_number": raw_answer[4]["page_number"],
+                "line_number": raw_answer[4]["line_number"]
+            }
+        }
 
 
 if __name__ == "__main__":
     api = ExternalApi()
     q = "what is AI"
     data = [
-        {"rank": 1, "chunk": "AI refers to Aluminum Index", "score": 0.4232},
-        {"rank": 2, "chunk": "Aluminum index is very heavy among all the metals", "score": 0.2323},
+        {"rank": 1, "text": "AI refers to Aluminum Index", "score": 0.4232},
+        {"rank": 2, "text": "Aluminum index is very heavy among all the metals", "score": 0.2323},
     ]
 
     print(api.refine_with_gemini(raw_answer=data, question=q, type="short"))

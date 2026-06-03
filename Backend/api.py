@@ -1,11 +1,13 @@
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi.responses import Response
 from pydantic import BaseModel
 from model import Rag
 from GeminiApi import ExternalApi
 import os
 import shutil
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
 
@@ -24,27 +26,65 @@ model = Rag("./source", models[0])
 
 gemini = ExternalApi()
 
-class InputData(BaseModel):
+class QueryInput(BaseModel):
     q: str
     type: str
-
+class PdfInput(BaseModel):
+    chunk_id: int
 
 @app.get("/")
 def root():
     return {"message": "Model is running"}
 
 @app.post("/get_answer")
-def getAnswer(data: InputData):
-    print(data.q)
+def getAnswer(data: QueryInput):
+    print(f"Received query: {data.q}")
+    start_time = time.time()
+    
     results = model.get_results(data.q)
-    print(results)
+    retrieval_time = time.time() - start_time
+    print(f"Retrieval time: {retrieval_time:.4f}s")
+    
     t = time.time()
     gemini_response = gemini.refine_with_gemini(raw_answer=results, question=data.q, type=data.type)
-    print("response time :" ,time.time() - t)
+    generation_time = time.time() - t
+    print(f"Generation time: {generation_time:.4f}s")
+    
+    total_time = time.time() - start_time
+    print(f"Total response time: {total_time:.4f}s")
     return {"Predicted": gemini_response}
 
 
+@app.get("/pdf-page")
+def get_pdf_page(data: PdfInput):
+    try:
+        image_bytes = model.get_pdf_from_chunk_id(data.chunk_id)
+        return Response(
+            content=image_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=3600",  # cache for 1 hour
+            }
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+@app.post("/upload")
+async def upload_files(file: UploadFile = File(...)):
+    allowed = ["application/pdf"]
 
+    if file.content_type not in allowed:
+        raise HTTPException(status_code=400, detail="File type not allowed")
+    save_path = Path.cwd() / "source" / file.filename
+
+    with open(save_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    return  {
+        "filename": file.filename,
+        "size": f"{os.path.getsize(save_path)} kb",
+        "message": "Upload Successful"
+    }
 
 
 @app.delete("/clear_cache")

@@ -3,3 +3,10 @@ torchvision
 torchaudio
 faiss-cpu
 sentence-transformers
+openai
+fastapi
+uvicorn
+dotenv
+langchain-community
+langchain-core
+python-multipart

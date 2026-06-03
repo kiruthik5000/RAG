@@ -1,78 +1,181 @@
-import faiss
 import pickle
+import time
 from pathlib import Path
 from typing import List, Dict, Any
-from sentence_transformers import SentenceTransformer
+import fitz
+
+# Ensure you have your custom module available
 from pdf_extracter import UniversalPDFExtractor
+
+# Modern LangChain Imports
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_community.vectorstores import FAISS
+from langchain_core.documents import Document
 
 
 class Rag:
-
-    def __init__(self, book, model_name, number_of_responds=5):
+    def __init__(self, book: str, model_name: str, number_of_responds: int = 5):
         self.model_name = model_name
-        self.model = SentenceTransformer(model_name)
         self.number_of_responds = number_of_responds
-        self.books = book
-        self.embeddings = None
-        self.index = None
-        self.cache_dir = Path.cwd() / ".cache"
-        extract_pdf = UniversalPDFExtractor(self.books)
-        print("Extracting data from the pdf...")
-        self.content = extract_pdf.extract_data()["all_chunks"]
+        self.book = book
+        self.dir = Path.cwd() / ".cache"
+        self.cache_dir = self.dir /  "langchain_faiss"
 
-    def get_results(self, query, k=5) -> List[Dict[str, Any]]:
-        # load the pdf
+        self.metadata = self._load_metadata()
 
-        embeddings_cache_file = self.cache_dir / "embeddings.pkl"
-        if embeddings_cache_file.is_file():
-            print("Loading embeddings from cache...")
-            with open(embeddings_cache_file, "rb") as f:
-                self.embeddings = pickle.load(f)
-        else:
-            print("Creating new embeddings...")
-            self.embeddings = self.model.encode(
-                self.content, show_progress_bar=True, normalize_embeddings=True
+        print("Loading Embedding Model...")
+        self.embeddings = HuggingFaceEmbeddings(
+            model_name=self.model_name,
+            encode_kwargs={'normalize_embeddings': True}
+        )
+
+        # Load or create the index during initialization
+        self.vectorstore = self._get_or_create_vectorstore()
+    def _load_metadata(self) -> Any:
+        metadata_path = self.dir / "metadata.pkl"
+        data = {}
+        try:
+            if metadata_path.is_file():
+                with metadata_path.open("rb") as f:
+                    data = pickle.load(f)
+                return data
+        except Exception as e:
+            print(f"Error in Loading metadata...{e}")
+    def _get_or_create_vectorstore(self) -> FAISS:
+        """Loads the FAISS index from disk if it exists, otherwise creates a new one."""
+        if self.cache_dir.exists():
+            print("Loading existing LangChain FAISS index from cache...")
+            return FAISS.load_local(
+                folder_path=str(self.cache_dir),
+                embeddings=self.embeddings,
+                allow_dangerous_deserialization=True
             )
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            with embeddings_cache_file.open("wb") as f:
-                pickle.dump(self.embeddings, f)
-
-        # build or load FAISS index
-        faiss_index_file = self.cache_dir / "faiss.index"
-        if faiss_index_file.is_file():
-            print("Loading FAISS index from cache...")
-            self.index = faiss.read_index(str(faiss_index_file))
         else:
-            print("Creating new FAISS index...")
-            dim = self.embeddings.shape[1]
-            self.index = faiss.IndexFlatIP(dim)
-            self.index.add(self.embeddings)
-            faiss.write_index(self.index, str(faiss_index_file))
+            print("Extracting data from the pdf...")
+            extract_pdf = UniversalPDFExtractor(self.book)
+            raw_chunks = extract_pdf.extract_data()["all_chunks"]
 
-        # encode query
-        query_embedding = self.model.encode([query], normalize_embeddings=True)
+            print("Converting raw chunks into LangChain Documents...")
+            # FIX: Convert your dicts into Document objects.
+            # page_content gets embedded; metadata is stored safely alongside it.
+            documents = []
+            for chunk in raw_chunks:
+                doc = Document(
+                    page_content=chunk["text"],  # This string is what the model will embed
+                    metadata={
+                        "chunk_id": chunk["chunk_id"],
+                        "page_number": chunk["page_number"],
+                        "line_number": chunk["line_number"],
+                        "file_name": chunk["file_name"]
+                    }
+                )
+                documents.append(doc)
 
-        print("Searching for results in book...")
-        distances, indices = self.index.search(query_embedding, k)
+            print("Creating new FAISS index (this computes embeddings safely)...")
+            # Use from_documents instead of from_texts
+            vectorstore = FAISS.from_documents(
+                documents=documents,
+                embedding=self.embeddings
+            )
 
-        results = [
-            {"rank": r + 1, "chunk": self.content[i], "score": float(s)}
-            for r, (i, s) in enumerate(zip(indices[0], distances[0]))
-        ]
+            print(f"Saving vectorstore locally to {self.cache_dir}...")
+            self.cache_dir.parent.mkdir(parents=True, exist_ok=True)
+            vectorstore.save_local(str(self.cache_dir))
+
+            return vectorstore
+    def get_pdf_from_chunk_id(self, chunk_id: int) -> bytes:
+        """
+            Extracts the pdf_metadata using chunk_id
+
+            Args:
+                chunk_id: Id of the chunk
+            Returns:
+                PNG image as bytes — ready to send directly to frontend
+
+            Raises:
+                FileNotFoundError: If PDF doesn't exist in storage
+                ValueError:        If page number is out of range
+        """
+        try:
+            if self.metadata is None:
+                self.metadata = self._load_metadata()
+        except Exception as e:
+            print(f"Failed to Load metadata {e}")
+
+        metadata = self.metadata[chunk_id]
+        return self._get_pdf(metadata["file_name"], metadata["page_number"])
+
+    def _get_pdf(self, pdf_name: str, page_number: int, dpi: int = 150) -> bytes:
+        """
+            Extracts a single page from a PDF and returns it as PNG image bytes.
+
+            Args:
+                pdf_name:    Name of the PDF file in the storage folder (e.g. "paper.pdf")
+                page_number: Page to extract (1-indexed)
+                dpi:         Render resolution (150 is a good default for web display)
+
+            Returns:
+                PNG image as bytes — ready to send directly to frontend
+
+            Raises:
+                FileNotFoundError: If PDF doesn't exist in storage
+                ValueError:        If page number is out of range
+            """
+        pdf_path = Path.cwd() / "source" / pdf_name
+
+        if not pdf_path.exists():
+            raise FileNotFoundError(f"PDF '{pdf_name}' not found in storage.")
+        doc = fitz.open(pdf_path)
+
+        total_pages = len(doc)
+        if not (1 <= page_number <= total_pages):
+            raise ValueError(
+                f"Page {page_number} is out of range. "
+                f"'{pdf_name}' has {total_pages} pages."
+            )
+        page = doc[page_number - 1]
+
+        scale = dpi / 72
+        mat = fitz.Matrix(scale, scale)
+        pix = page.get_pixmap(matrix=mat, colorspace=fitz.csRGB)
+
+        doc.close()
+        return pix.tobytes("png")
+
+    def get_results(self, query: str, k: int = 5) -> List[Dict[str, Any]]:
+        start_time = time.time()
+        print(f"Searching for results for query: {query}")
+
+        # similarity_search_with_score returns a tuple: (Document, score)
+        docs_and_scores = self.vectorstore.similarity_search_with_score(query, k=k)
+
+        results = []
+        for rank, (doc, score) in enumerate(docs_and_scores):
+            # Reconstruct the exact dictionary format you require
+            results.append({
+                "rank": rank + 1,
+                "score": float(score),
+                "chunk_id": doc.metadata.get("chunk_id", "N/A"),
+                "text": doc.page_content
+            })
+
+        print(f"Retrieval took {time.time() - start_time:.4f} seconds")
         return results
-
 
 if __name__ == "__main__":
     model_name = "sentence-transformers/all-MiniLM-L6-v2"
     book = "./source"
     rag = Rag(book, model_name)
     print("Model Loaded...")
-
-    q = "What is the meaning of DeepLeaning"
-    print(f"\n🚀 Starting semantic search for query: '{q}'")
-
-    results = rag.get_results(q)
-
-    print("\n--- Search Results ---")
-    for res in results:
-        print(f"Rank: {res['rank']}, Score: {res['score']:.4f}\nChunk: {res['chunk']}\n---")
+    #
+    # q = "What is the meaning of Distributed compution"
+    # print(f"\n🚀 Starting semantic search for query: '{q}'")
+    #
+    # results = rag.get_results(q)
+    #
+    # print("\n--- Search Results ---")
+    # for res in results:
+    #     print(f"Rank: {res['rank']}, Score: {res['score']:.4f}")
+    #     print(f"Chunk ID: {res['chunk_id']} (Page: {res['page_number']}, Line: {res['line_number']})")
+    #     print(f"Text: {res['text']}\n---")
+    print(rag.get_pdf_from_chunk_id(3))

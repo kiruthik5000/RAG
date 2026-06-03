@@ -35,6 +35,7 @@ class UniversalPDFExtractor:
         self.header_margin = header_margin
         self.footer_margin = footer_margin
         self.chunk_size_words = chunk_size_words
+        self.global_chunk_id = 1
 
         # default cache dir: current_working_dir/.cache
         if cache_dir:
@@ -42,9 +43,9 @@ class UniversalPDFExtractor:
         else:
             self.dir = Path.cwd() / ".cache"
 
-        # cache name depends on path (if dir -> dir name, if file -> file stem)
-        name = self.pdf_path.stem if self.pdf_path.is_file() else self.pdf_path.name
-        self.cache_path = self.dir / f"{name}_all_pdfs_chunks.pkl"
+    def _get_cache_path(self) -> Path:
+        """Returns the cache file path for a given PDF."""
+        return self.dir / f"chunks.pkl"
 
     def _clean_text(self, text: str) -> str:
         """Removes excessive whitespace, blank lines, and normalizes spacing."""
@@ -52,24 +53,40 @@ class UniversalPDFExtractor:
         text = re.sub(r'\s+', ' ', text)
         return text.strip()
 
-    def _extract_full_text_from_pdf(self, path: Path) -> str:
-        """Extracts text from a single PDF file, respecting reading order."""
-        all_text = []
+    def _extract_full_text_from_pdf(self, path: Path) -> List[Dict]:
+        """Extracts text from PDF with page and line metadata."""
+        all_lines = []  # list of {text, page_number, line_number}
+
         print(f"  Opening PDF: {path}")
         try:
             with pdfplumber.open(path) as pdf:
                 print(f"    Found {len(pdf.pages)} pages. Extracting text...")
+                global_line_number = 1
+
                 for i, page in enumerate(pdf.pages):
                     crop_box = (0, self.header_margin, page.width, page.height - self.footer_margin)
                     cropped_page = page.crop(bbox=crop_box)
-                    # layout=True to handle multi-column where possible
                     text = cropped_page.extract_text(x_tolerance=2, layout=True)
-                    if text:
-                        all_text.append(text)
+
+                    if not text:
+                        continue
+
+                    for line in text.splitlines():
+                        line = line.strip()
+                        if line:  # skip blank lines
+                            all_lines.append({
+                                "text": line,
+                                "page_number": i + 1,
+                                "line_number": global_line_number,
+                                "file_name": path.name
+                            })
+                            global_line_number += 1
+                    global_line_number = 1
                 print("    Text extraction complete.")
         except Exception as e:
             print(f"    Error opening/extracting {path}: {e}")
-        return "\n".join(all_text)
+
+        return all_lines
 
     def _ensure_nltk_punkt(self):
         try:
@@ -78,34 +95,75 @@ class UniversalPDFExtractor:
             print("NLTK 'punkt' tokenizer not found. Downloading...")
             nltk.download("punkt")
 
-    def _chunk_text(self, text: str, n: int) -> List[str]:
-        """Chunks text into ~n-word blocks based on sentences."""
-        if not text:
+    def _chunk_text(self, lines: List[Dict], n: int) -> List[Dict]:
+        """
+        Chunks lines into ~n-word blocks based on sentences.
+        Each chunk carries the page and line number of its first word.
+        """
+        if not lines:
             return []
 
         self._ensure_nltk_punkt()
-        sentences = nltk.sent_tokenize(text)
 
-        chunks: List[str] = []
-        current_chunk: List[str] = []
+        # Flatten lines into sentences while tracking which line each sentence came from
+        sentence_meta = []  # list of {sentence, page_number, line_number}
+
+        for line_obj in lines:
+            sentences = nltk.sent_tokenize(line_obj["text"])
+            for sentence in sentences:
+                sentence = self._clean_text(sentence)
+                if sentence:
+                    sentence_meta.append({
+                        "sentence": sentence,
+                        "page_number": line_obj["page_number"],
+                        "line_number": line_obj["line_number"],
+                        "file_name": line_obj["file_name"]
+                    })
+
+        # Build chunks
+        chunks: List[Dict] = []
+        current_sentences: List[str] = []
         current_word_count = 0
+        chunk_page = None
+        chunk_line = None
+        current_file = None
+        for meta in sentence_meta:
+            sentence = meta["sentence"]
+            word_count = len(sentence.split())
 
-        for sentence in sentences:
-            sentence = self._clean_text(sentence)
-            if not sentence:
-                continue
-            sentence_word_count = len(sentence.split())
-            # If adding this sentence would exceed chunk size and we already have some sentences:
-            if current_word_count + sentence_word_count > n and current_chunk:
-                chunks.append(" ".join(current_chunk).strip())
-                current_chunk = []
+            # Set anchor metadata from the first sentence in chunk
+            if not current_sentences:
+                chunk_page = meta["page_number"]
+                chunk_line = meta["line_number"]
+                current_file = meta["file_name"]
+
+            if current_word_count + word_count > n and current_sentences:
+                chunks.append({
+                    "chunk_id": self.global_chunk_id,
+                    "text": " ".join(current_sentences).strip(),
+                    "page_number": chunk_page,
+                    "line_number": chunk_line,
+                    "file_name": current_file
+                })
+                self.global_chunk_id += 1
+                current_sentences = []
                 current_word_count = 0
+                chunk_page = meta["page_number"]
+                chunk_line = meta["line_number"]
+                current_file = meta["file_name"]
 
-            current_chunk.append(sentence)
-            current_word_count += sentence_word_count
+            current_sentences.append(sentence)
+            current_word_count += word_count
 
-        if current_chunk:
-            chunks.append(" ".join(current_chunk).strip())
+        # Flush last chunk
+        if current_sentences:
+            chunks.append({
+                "chunk_id": self.global_chunk_id,
+                "text": " ".join(current_sentences).strip(),
+                "page_number": chunk_page,
+                "line_number": chunk_line,
+                "file_name": current_file
+            })
 
         return chunks
 
@@ -119,12 +177,27 @@ class UniversalPDFExtractor:
             return pdfs
         raise FileNotFoundError(f"Path not found: {self.pdf_path}")
 
-    def get_data_from_cache(self) -> Dict:
-        """Load and return the cached structure (files + all_chunks)."""
-        print(f"Loading data from cache: {self.cache_path}")
-        with open(self.cache_path, 'rb') as f:
-            loaded = pickle.load(f)
-        return loaded
+    def get_data_from_cache(self) -> List[Dict]:
+        """Load and return chunks for a specific PDF from its cache."""
+        cache_path = self._get_cache_path()
+        with open(cache_path, 'rb') as f:
+            return pickle.load(f)
+    def _store_metadata(self, all_chunks: List[Dict]) -> None:
+        """ store the metadata in python object"""
+        metadata_path = self.dir / "metadata.pkl"
+
+        if metadata_path.is_file():
+            print("File already exists..")
+            return
+        data: Dict = {}
+        for c in all_chunks:
+            data[c["chunk_id"]] = {
+                "page_number": c["page_number"],
+                "line_number": c["line_number"],
+                "file_name": c["file_name"]
+            }
+        with metadata_path.open("wb") as f:
+            pickle.dump(data, f)
 
     def extract_data(self, force_reextract: bool = False) -> Dict:
         """
@@ -134,43 +207,42 @@ class UniversalPDFExtractor:
             - files: mapping filename -> list of chunks
             - all_chunks: flattened list of chunks across files in processed order
         """
-        # If cache exists and not forcing re-extract, return cache
-        if self.cache_path.is_file() and not force_reextract:
-            print("Cache file found for this path.")
-            try:
-                return self.get_data_from_cache()
-            except Exception as e:
-                print(f"  Warning: Failed to load cache ({e}). Re-extracting...")
-
-        print("Re-extracting data for all PDFs...")
-
         pdf_list = self._get_pdf_list()
         if not pdf_list:
             print("No PDF files found at the given path.")
             return {"files": {}, "all_chunks": []}
 
-        files_chunks: Dict[str, List[str]] = {}
-        all_chunks: List[str] = []
+        self.dir.mkdir(parents=True, exist_ok=True)
 
-        for pdf_path in pdf_list:
-            text = self._extract_full_text_from_pdf(pdf_path)
-            chunks = self._chunk_text(text, n=self.chunk_size_words)
-            if not chunks:
-                print(f"  Warning: No textual chunks extracted from {pdf_path.name} (maybe image-based).")
-            files_chunks[pdf_path.name] = chunks
-            all_chunks.extend(chunks)
+        all_chunks: List[Dict] = []
+        cache_path = self._get_cache_path()
+        chunks = None
 
-        # Save the chunks to a cache file for faster subsequent loading
-        try:
-            self.dir.mkdir(parents=True, exist_ok=True)
-            data_to_cache = {"files": files_chunks, "all_chunks": all_chunks}
-            with open(self.cache_path, "wb") as f:
-                pickle.dump(data_to_cache, f)
-            print(f"Saved extracted chunks to cache: {self.cache_path}")
-        except Exception as e:
-            print(f"Error: Could not create cache file. {e}")
+        if cache_path.is_file() and not force_reextract:
+            print(f"Cache file not found for chunks.")
+            try:
+                chunks = self.get_data_from_cache()
+            except Exception as e:
+                print("Error Cannot find the cache file for chunks. Attempt to Reextracting..")
 
-        return {"files": files_chunks, "all_chunks": all_chunks}
+        if chunks is None:
+            for pdf_path in pdf_list:
+                text = self._extract_full_text_from_pdf(pdf_path)
+                chunks = self._chunk_text(text, n=self.chunk_size_words)
+
+                all_chunks.extend(chunks)
+            try:
+                # save the chunks file
+                with self._get_cache_path().open("wb") as f:
+                    pickle.dump(all_chunks, f)
+            except Exception as e:
+                print(f"Error in creating chunks.pkl {e}")
+        else:
+            print("Cache file found retrived from the cache...")
+            all_chunks=chunks
+        print("Attempting to store metadata...")
+        self._store_metadata(all_chunks)
+        return {"all_chunks": all_chunks}
 
 
 if __name__ == "__main__":
@@ -191,6 +263,6 @@ if __name__ == "__main__":
         # print the first chunk (if any)
         if total_chunks:
             print("\n--- First Chunk of Extracted Data ---")
-            print(result["all_chunks"][0])
+            print(result["all_chunks"][-1])
         else:
             print("\nNo data was extracted. PDFs might be empty or image-based.")
