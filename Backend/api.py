@@ -38,24 +38,28 @@ def root():
 
 @app.post("/get_answer")
 def getAnswer(data: QueryInput):
-    print(f"Received query: {data.q}")
-    start_time = time.time()
-    
-    results = model.get_results(data.q)
-    retrieval_time = time.time() - start_time
-    print(f"Retrieval time: {retrieval_time:.4f}s")
-    
-    t = time.time()
-    gemini_response = gemini.refine_with_gemini(raw_answer=results, question=data.q, type=data.type)
-    generation_time = time.time() - t
-    print(f"Generation time: {generation_time:.4f}s")
-    
-    total_time = time.time() - start_time
-    print(f"Total response time: {total_time:.4f}s")
-    return {"Predicted": gemini_response}
+    try:
+        print(f"Received query: {data.q}")
+        start_time = time.time()
+        
+        results = model.get_results(data.q)
+        retrieval_time = time.time() - start_time
+        print(f"Retrieval time: {retrieval_time:.4f}s")
+        
+        t = time.time()
+        gemini_response = gemini.refine_with_gemini(raw_answer=results, question=data.q, type=data.type)
+        generation_time = time.time() - t
+        print(f"Generation time: {generation_time:.4f}s")
+        
+        total_time = time.time() - start_time
+        print(f"Total response time: {total_time:.4f}s")
+        return {"Predicted": gemini_response}
+    except Exception as e:
+        print(f"Error in get_answer: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/pdf-page")
+@app.post("/pdf-page")
 def get_pdf_page(data: PdfInput):
     try:
         image_bytes = model.get_pdf_from_chunk_id(data.chunk_id)
@@ -68,8 +72,9 @@ def get_pdf_page(data: PdfInput):
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except ValueError as e:
+    except (ValueError, KeyError) as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 @app.post("/upload")
 async def upload_files(file: UploadFile = File(...)):
     allowed = ["application/pdf"]
@@ -96,7 +101,7 @@ def clear_cache():
             shutil.rmtree(cache_path)   # delete folder
         else:
             os.remove(cache_path)       # delete file
-        model = Rag("./source/book.pdf", models[0])
+        model = Rag("./source", models[0])
         return {"message": "Successfully cleared cache"}
     else:
         return {"message": "Cache not found"}

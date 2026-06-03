@@ -8,6 +8,7 @@ class ExternalApi:
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
                 api_key=self.config.get_api_key()
         )
+
         self.model = "gemini-3-flash-preview"  # or "gemini-1.5-flash"
         self.context = """Retrieved chunks are ranked by relevance (rank, score, chunk).
         Use top-ranked as primary source, others as support.
@@ -59,12 +60,18 @@ class ExternalApi:
             max_tokens=2000
         )
         # Return clean text
-        return {
-            "answer": completions.choices[0].message.content.strip(),
-            "metadata": {
-                "page_number": raw_answer[4]["page_number"],
-                "line_number": raw_answer[4]["line_number"]
+        answer = completions.choices[0].message.content.strip()
+        
+        # Safely get metadata from the first chunk if available
+        metadata = {"chunk_id": "N/A"}
+        if raw_answer and len(raw_answer) > 0:
+            metadata = {
+                "chunk_id": raw_answer[0]["chunk_id"]
             }
+            
+        return {
+            "answer": answer,
+            "metadata": metadata
         }
 
 

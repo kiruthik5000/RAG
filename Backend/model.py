@@ -39,9 +39,11 @@ class Rag:
                 with metadata_path.open("rb") as f:
                     data = pickle.load(f)
                 return data
+            return {}
         except Exception as e:
             print(f"Error in Loading metadata...{e}")
-    def _get_or_create_vectorstore(self) -> FAISS:
+            return {}
+    def _get_or_create_vectorstore(self) -> FAISS :
         """Loads the FAISS index from disk if it exists, otherwise creates a new one."""
         if self.cache_dir.exists():
             print("Loading existing LangChain FAISS index from cache...")
@@ -52,9 +54,11 @@ class Rag:
             )
         else:
             print("Extracting data from the pdf...")
-            extract_pdf = UniversalPDFExtractor(self.book)
-            raw_chunks = extract_pdf.extract_data()["all_chunks"]
-
+            try:
+                extract_pdf = UniversalPDFExtractor(self.book)
+                raw_chunks = extract_pdf.extract_data()["all_chunks"]
+            except Exception as e:
+                raise FileNotFoundError(f"Cannot Find Files. Please Upload documents {e}")
             print("Converting raw chunks into LangChain Documents...")
             # FIX: Convert your dicts into Document objects.
             # page_content gets embedded; metadata is stored safely alongside it.
@@ -94,13 +98,17 @@ class Rag:
 
             Raises:
                 FileNotFoundError: If PDF doesn't exist in storage
+                KeyError:          If chunk_id is not in metadata
                 ValueError:        If page number is out of range
         """
         try:
-            if self.metadata is None:
+            if self.metadata is None or not self.metadata:
                 self.metadata = self._load_metadata()
         except Exception as e:
             print(f"Failed to Load metadata {e}")
+
+        if not self.metadata or chunk_id not in self.metadata:
+            raise KeyError(f"Chunk ID {chunk_id} not found in metadata.")
 
         metadata = self.metadata[chunk_id]
         return self._get_pdf(metadata["file_name"], metadata["page_number"])
@@ -178,4 +186,5 @@ if __name__ == "__main__":
     #     print(f"Rank: {res['rank']}, Score: {res['score']:.4f}")
     #     print(f"Chunk ID: {res['chunk_id']} (Page: {res['page_number']}, Line: {res['line_number']})")
     #     print(f"Text: {res['text']}\n---")
-    print(rag.get_pdf_from_chunk_id(3))
+    print(rag.get_pdf_from_chunk_id(1))
+    # print(rag._load_metadata())

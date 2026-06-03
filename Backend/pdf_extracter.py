@@ -209,8 +209,7 @@ class UniversalPDFExtractor:
         """
         pdf_list = self._get_pdf_list()
         if not pdf_list:
-            print("No PDF files found at the given path.")
-            return {"files": {}, "all_chunks": []}
+            raise FileNotFoundError("No PDF files found at the given path.")
 
         self.dir.mkdir(parents=True, exist_ok=True)
 
