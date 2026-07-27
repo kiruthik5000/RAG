@@ -6,7 +6,11 @@ sentence-transformers
 openai
 fastapi
 uvicorn
-dotenv
+python-dotenv
 langchain-community
 langchain-core
+langchain-huggingface
 python-multipart
+PyMuPDF
+pdfplumber
+nltk

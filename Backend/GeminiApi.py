@@ -5,11 +5,11 @@ class ExternalApi:
         # Configure Gemini API
         self.config = Config()
         self.client = OpenAI(
-                base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                base_url="https://openrouter.ai/api/v1",
                 api_key=self.config.get_api_key()
         )
 
-        self.model = "gemini-3-flash-preview"  # or "gemini-1.5-flash"
+        self.model = "inclusionai/ling-3.0-flash:free"  # or "gemini-1.5-flash"
         self.context = """Retrieved chunks are ranked by relevance (rank, score, chunk).
         Use top-ranked as primary source, others as support.
         Output: clean, student-ready explanation. No JSON or raw formatting."""
@@ -66,7 +66,7 @@ class ExternalApi:
         metadata = {"chunk_id": "N/A"}
         if raw_answer and len(raw_answer) > 0:
             metadata = {
-                "chunk_id": raw_answer[0]["chunk_id"]
+                "chunk_id": raw_answer[0].get("chunk_id", "N/A")
             }
             
         return {

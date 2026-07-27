@@ -218,7 +218,7 @@ class UniversalPDFExtractor:
         chunks = None
 
         if cache_path.is_file() and not force_reextract:
-            print(f"Cache file not found for chunks.")
+            print(f"Cache file found for chunks. Retrieving...")
             try:
                 chunks = self.get_data_from_cache()
             except Exception as e:

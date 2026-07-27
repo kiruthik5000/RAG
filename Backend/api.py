@@ -82,6 +82,7 @@ async def upload_files(file: UploadFile = File(...)):
     if file.content_type not in allowed:
         raise HTTPException(status_code=400, detail="File type not allowed")
     save_path = Path.cwd() / "source" / file.filename
+    save_path.parent.mkdir(parents=True, exist_ok=True)
 
     with open(save_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
