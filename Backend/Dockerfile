@@ -15,11 +15,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements file
 COPY requirements.txt .
-
-# Install dependencies, using CPU-only wheels for PyTorch to optimize space
-RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu && \
-    pip install --no-cache-dir -r requirements.txt
-
 # Create the source and cache directories
 RUN mkdir -p source .cache
 
