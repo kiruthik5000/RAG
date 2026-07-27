@@ -11,6 +11,18 @@ from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
 
+def clear_cache_directory(cache_path: Path):
+    if cache_path.exists() and cache_path.is_dir():
+        for item in cache_path.iterdir():
+            try:
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
+            except Exception as e:
+                print(f"Error removing {item} from cache: {e}")
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # or specify your frontend URL
@@ -90,8 +102,7 @@ async def upload_files(file: UploadFile = File(...)):
 
     # Clear index cache to force re-extraction of the newly added document
     cache_path = Path.cwd() / ".cache"
-    if cache_path.exists():
-        shutil.rmtree(cache_path)
+    clear_cache_directory(cache_path)
 
     # Re-initialize the model to build the new vector database
     model = Rag("./source", models[0])
@@ -106,11 +117,7 @@ async def upload_files(file: UploadFile = File(...)):
 @app.delete("/clear_cache")
 def clear_cache():
     global model
-    cache_path = os.path.join(os.getcwd(), ".cache")  # "./.cache"
-    if os.path.exists(cache_path):
-        if os.path.isdir(cache_path):
-            shutil.rmtree(cache_path)   # delete folder
-        else:
-            os.remove(cache_path)       # delete file
+    cache_path = Path.cwd() / ".cache"
+    clear_cache_directory(cache_path)
     model = Rag("./source", models[0])
     return {"message": "Successfully cleared cache and re-initialized database"}

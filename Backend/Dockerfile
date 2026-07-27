@@ -15,6 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements file
 COPY requirements.txt .
+# Install python packages
+RUN pip install --no-cache-dir -r requirements.txt
 # Create the source and cache directories
 RUN mkdir -p source .cache
 

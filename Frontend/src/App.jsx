@@ -87,7 +87,7 @@ export default function App() {
       
       setIsTyping(false)
       const botId = Date.now() + 1
-      const sources = chunkId !== null ? [{ label: 'Source Document', page: 'Ref', chunk_id: chunkId }] : [];
+      const sources = (chunkId !== null && chunkId !== "N/A" && !isNaN(Number(chunkId))) ? [{ label: 'Source Document', page: 'Ref', chunk_id: Number(chunkId) }] : [];
       setMessages(prev => [...prev, { id: botId, role: 'bot', text: '', time: fmt(new Date()), streaming: true, sources }])
       streamText(reply, botId, sources)
     } catch (err) {
