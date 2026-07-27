@@ -54,11 +54,18 @@ class Rag:
             )
         else:
             print("Extracting data from the pdf...")
+            Path(self.book).mkdir(parents=True, exist_ok=True)
             try:
                 extract_pdf = UniversalPDFExtractor(self.book)
                 raw_chunks = extract_pdf.extract_data()["all_chunks"]
             except Exception as e:
-                raise FileNotFoundError(f"Cannot Find Files. Please Upload documents {e}")
+                print(f"Warning: Cannot Find Files to index: {e}")
+                return None
+
+            if not raw_chunks:
+                print("Warning: No text chunks extracted from PDFs.")
+                return None
+
             print("Converting raw chunks into LangChain Documents...")
             # FIX: Convert your dicts into Document objects.
             # page_content gets embedded; metadata is stored safely alongside it.
@@ -151,6 +158,9 @@ class Rag:
         return pix.tobytes("png")
 
     def get_results(self, query: str, k: int = 5) -> List[Dict[str, Any]]:
+        if self.vectorstore is None:
+            print("Warning: get_results called but vectorstore is not initialized (no PDFs indexed).")
+            return []
         start_time = time.time()
         print(f"Searching for results for query: {query}")
 

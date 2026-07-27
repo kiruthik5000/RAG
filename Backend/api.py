@@ -77,6 +77,7 @@ def get_pdf_page(data: PdfInput):
 
 @app.post("/upload")
 async def upload_files(file: UploadFile = File(...)):
+    global model
     allowed = ["application/pdf"]
 
     if file.content_type not in allowed:
@@ -86,10 +87,19 @@ async def upload_files(file: UploadFile = File(...)):
 
     with open(save_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
+
+    # Clear index cache to force re-extraction of the newly added document
+    cache_path = Path.cwd() / ".cache"
+    if cache_path.exists():
+        shutil.rmtree(cache_path)
+
+    # Re-initialize the model to build the new vector database
+    model = Rag("./source", models[0])
+
     return  {
         "filename": file.filename,
         "size": f"{os.path.getsize(save_path)} kb",
-        "message": "Upload Successful"
+        "message": "Upload Successful and index updated"
     }
 
 
@@ -102,7 +112,5 @@ def clear_cache():
             shutil.rmtree(cache_path)   # delete folder
         else:
             os.remove(cache_path)       # delete file
-        model = Rag("./source", models[0])
-        return {"message": "Successfully cleared cache"}
-    else:
-        return {"message": "Cache not found"}
+    model = Rag("./source", models[0])
+    return {"message": "Successfully cleared cache and re-initialized database"}
