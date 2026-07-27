@@ -94,6 +94,11 @@ class UniversalPDFExtractor:
         except LookupError:
             print("NLTK 'punkt' tokenizer not found. Downloading...")
             nltk.download("punkt")
+        try:
+            nltk.data.find("tokenizers/punkt_tab")
+        except LookupError:
+            print("NLTK 'punkt_tab' tokenizer not found. Downloading...")
+            nltk.download("punkt_tab")
 
     def _chunk_text(self, lines: List[Dict], n: int) -> List[Dict]:
         """

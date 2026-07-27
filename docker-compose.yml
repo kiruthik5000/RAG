@@ -7,9 +7,7 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8000:8000"
-    volumes:
-      - ./Backend/source:/app/source
-      - ./Backend/.cache:/app/.cache
+      
     env_file:
       - ./Backend/.env
     restart: unless-stopped
